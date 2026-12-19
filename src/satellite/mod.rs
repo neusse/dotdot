@@ -1,4 +1,6 @@
+#[cfg(unix)]
 pub mod daemon;
+#[cfg(unix)]
 pub mod hardware;
 pub mod jitter;
 pub mod wakeword;
@@ -6,16 +8,22 @@ pub mod wakeword;
 use std::path::Path;
 
 use anyhow::Result;
+#[cfg(unix)]
 use tokio::sync::watch;
+#[cfg(unix)]
 use tracing::info;
 
 use crate::config::AppConfig;
+#[cfg(unix)]
 use crate::satellite::daemon::SatelliteDaemon;
+#[cfg(unix)]
 use crate::satellite::hardware::{
     DEFAULT_EARCON_BINARY, MuteWatcher, find_input_device, find_playback_binary,
 };
+#[cfg(unix)]
 use crate::satellite::wakeword::validate_sherpa_runtime;
 
+#[cfg(unix)]
 const REQUIRED_CHECKS: &[&str] = &[
     "auth_token",
     "call_mic_sock",
@@ -25,6 +33,7 @@ const REQUIRED_CHECKS: &[&str] = &[
     "playback_binary",
 ];
 
+#[cfg(unix)]
 pub fn run_satellite_check(
     config: &AppConfig,
     dotenv_path: Option<&Path>,
@@ -158,6 +167,7 @@ pub fn run_satellite_check(
     Ok(0)
 }
 
+#[cfg(unix)]
 pub async fn run_satellite_daemon(config: AppConfig, dotenv_path: Option<&Path>) -> Result<()> {
     let token = config.resolve_satellite_token(dotenv_path)?;
     let (shutdown_tx, shutdown_rx) = watch::channel(false);
@@ -182,4 +192,18 @@ pub async fn run_satellite_daemon(config: AppConfig, dotenv_path: Option<&Path>)
     });
 
     SatelliteDaemon::new(config, token).run(shutdown_rx).await
+}
+
+#[cfg(not(unix))]
+pub fn run_satellite_check(
+    _config: &AppConfig,
+    _dotenv_path: Option<&Path>,
+    _strict: bool,
+) -> Result<i32> {
+    anyhow::bail!("`dotdot satellite check` only runs on Linux (Echo Dot / postmarketOS)")
+}
+
+#[cfg(not(unix))]
+pub async fn run_satellite_daemon(_config: AppConfig, _dotenv_path: Option<&Path>) -> Result<()> {
+    anyhow::bail!("`dotdot satellite run` only runs on Linux (Echo Dot / postmarketOS)")
 }

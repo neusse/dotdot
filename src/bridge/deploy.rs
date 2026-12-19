@@ -371,7 +371,7 @@ pub fn build_deploy_plan(config: &AppConfig, token: &str) -> Result<Vec<DeploySt
         action: StepAction::RemoteShell {
             script: "cat > /etc/init.d/dotdot-satellite && chmod 755 /etc/init.d/dotdot-satellite"
                 .to_string(),
-            plain_stdin: Some(OPENRC_INITD.to_string()),
+            plain_stdin: Some(OPENRC_INITD.replace("\r\n", "\n")),
             redacted_stdin: None,
         },
     });

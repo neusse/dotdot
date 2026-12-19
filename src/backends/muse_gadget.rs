@@ -838,16 +838,17 @@ async fn refresh_device_token(
 
 fn save_pairing_atomic(state_dir: &Path, pairing: &MusePairing) -> Result<()> {
     use std::io::Write;
+    #[cfg(unix)]
     use std::os::unix::fs::OpenOptionsExt;
 
     let tmp = state_dir.join(format!("pairing.{}.tmp", Uuid::new_v4()));
     let final_path = state_dir.join("pairing.json");
     let bytes = serde_json::to_vec_pretty(pairing)?;
-    let mut file = std::fs::OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .mode(0o600)
-        .open(&tmp)?;
+    let mut opts = std::fs::OpenOptions::new();
+    opts.write(true).create_new(true);
+    #[cfg(unix)]
+    opts.mode(0o600);
+    let mut file = opts.open(&tmp)?;
     if let Err(err) = file
         .write_all(&bytes)
         .and_then(|_| std::fs::rename(&tmp, final_path))

@@ -2,6 +2,7 @@ use std::collections::HashMap;
 use std::fs::{self, OpenOptions};
 use std::io::{self, Write};
 use std::net::{IpAddr, UdpSocket};
+#[cfg(unix)]
 use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
 use std::path::Path;
 use std::process::Command;
@@ -129,6 +130,7 @@ pub fn ensure_dotenv_token(dotenv_path: &Path, token_env: &str) -> Result<bool> 
         .is_some_and(|v| !v.trim().is_empty())
     {
         // Enforce 0600 permissions even on pre-existing .env files.
+        #[cfg(unix)]
         if dotenv_path.exists() {
             fs::set_permissions(dotenv_path, fs::Permissions::from_mode(0o600)).with_context(
                 || {
@@ -153,16 +155,17 @@ pub fn ensure_dotenv_token(dotenv_path: &Path, token_env: &str) -> Result<bool> 
     }
     content.push_str(&format!("{token_env}={token}\n"));
 
-    let mut file = OpenOptions::new()
-        .create(true)
-        .write(true)
-        .truncate(true)
-        .mode(0o600)
+    let mut opts = OpenOptions::new();
+    opts.create(true).write(true).truncate(true);
+    #[cfg(unix)]
+    opts.mode(0o600);
+    let mut file = opts
         .open(dotenv_path)
         .with_context(|| format!("failed to write {}", dotenv_path.display()))?;
     file.write_all(content.as_bytes())
         .with_context(|| format!("failed writing secrets to {}", dotenv_path.display()))?;
     file.flush()?;
+    #[cfg(unix)]
     fs::set_permissions(dotenv_path, fs::Permissions::from_mode(0o600))
         .with_context(|| format!("failed to chmod 0600 {}", dotenv_path.display()))?;
 
@@ -595,8 +598,11 @@ mod tests {
         assert_eq!(loaded.bridge.port, 8765);
         assert!(loaded.satellite.bridge_url.starts_with("ws://"));
 
-        let meta = fs::metadata(&env_path).unwrap();
-        assert_eq!(meta.permissions().mode() & 0o777, 0o600);
+        #[cfg(unix)]
+        {
+            let meta = fs::metadata(&env_path).unwrap();
+            assert_eq!(meta.permissions().mode() & 0o777, 0o600);
+        }
 
         let first_tok = parse_dotenv_file(&env_path)
             .get("DOTDOT_TOKEN")

@@ -1,7 +1,11 @@
+#![cfg_attr(not(unix), allow(dead_code, unused_imports))]
+
 use std::collections::HashSet;
 use std::ffi::{CStr, CString, c_char, c_void};
 use std::fmt;
+#[cfg(unix)]
 use std::io::{ErrorKind, Read};
+#[cfg(unix)]
 use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -1032,6 +1036,7 @@ impl Drop for WakeWordHandle {
 /// Gracefully logs a warning and returns `None` if `libsherpa-onnx-c-api.so` or
 /// the model files are missing or fail to initialize, allowing the satellite to
 /// keep running with action-button triggers.
+#[cfg(unix)]
 pub fn start_wake_word_worker(
     cfg: &SatelliteConfig,
     is_muted: Arc<AtomicBool>,
@@ -1047,6 +1052,7 @@ pub fn start_wake_word_worker(
     )
 }
 
+#[cfg(unix)]
 pub fn start_wake_word_worker_with_cooldown(
     cfg: &SatelliteConfig,
     is_muted: Arc<AtomicBool>,

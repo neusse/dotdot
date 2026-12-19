@@ -16,7 +16,7 @@ use crate::protocol::{SessionState, compute_pcm16_rms};
 const MAX_HISTORY_MESSAGES: usize = 20;
 const PREROLL_MS: usize = 200;
 const DEFAULT_OPENAI_TTS_PCM_RATE: u32 = 24_000;
-const TTS_PREBUFFER_FRAMES: usize = 3;
+const TTS_PREBUFFER_FRAMES: usize = 8;
 
 /// Wrap raw 16-bit signed little-endian PCM in a standard 44-byte RIFF/WAVE header.
 pub fn wrap_pcm_as_wav(pcm: &[u8], sample_rate: u32, channels: u16) -> Vec<u8> {
@@ -519,6 +519,7 @@ impl ModularPipelineBackend {
         let mut pending_in = Vec::<u8>::new();
         let mut pending_out = Vec::<u8>::new();
         let mut sent_frames: usize = 0;
+        let mut pace_origin: Option<tokio::time::Instant> = None;
 
         while let Some(chunk) = tts_resp
             .chunk()
@@ -538,7 +539,9 @@ impl ModularPipelineBackend {
 
             while pending_out.len() >= frame_bytes {
                 let frame: Vec<u8> = pending_out.drain(..frame_bytes).collect();
-                if !send_tts_frame(tx, frame, &mut sent_frames, frame_interval).await {
+                if !send_tts_frame(tx, frame, &mut sent_frames, &mut pace_origin, frame_interval)
+                    .await
+                {
                     return Ok(());
                 }
             }
@@ -553,9 +556,15 @@ impl ModularPipelineBackend {
         for frame in pending_out.chunks(frame_bytes) {
             let mut frame = frame.to_vec();
             frame.resize(frame_bytes, 0);
-            if !send_tts_frame(tx, frame, &mut sent_frames, frame_interval).await {
+            if !send_tts_frame(tx, frame, &mut sent_frames, &mut pace_origin, frame_interval).await {
                 return Ok(());
             }
+        }
+
+        // Let the satellite's speaker buffer finish draining before re-arming VAD
+        // so the mic does not capture the tail end of the assistant's own speech.
+        if sent_frames > 0 {
+            tokio::time::sleep(Duration::from_millis(350)).await;
         }
 
         Ok(())
@@ -566,6 +575,7 @@ async fn send_tts_frame(
     tx: &mpsc::Sender<BackendEvent>,
     frame: Vec<u8>,
     sent_frames: &mut usize,
+    pace_origin: &mut Option<tokio::time::Instant>,
     frame_interval: Duration,
 ) -> bool {
     if *sent_frames == 0
@@ -583,8 +593,14 @@ async fn send_tts_frame(
         return false;
     }
     *sent_frames += 1;
-    if *sent_frames > TTS_PREBUFFER_FRAMES {
-        tokio::time::sleep(frame_interval).await;
+    if *sent_frames >= TTS_PREBUFFER_FRAMES {
+        let origin = *pace_origin.get_or_insert_with(tokio::time::Instant::now);
+        let paced_frames = (*sent_frames - TTS_PREBUFFER_FRAMES + 1) as u32;
+        let target = origin + frame_interval * paced_frames;
+        let now = tokio::time::Instant::now();
+        if target > now {
+            tokio::time::sleep_until(target).await;
+        }
     }
     true
 }
